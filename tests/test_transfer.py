@@ -16,6 +16,8 @@ def full_panel():
                 feeder=1, notes='Says "do not reset"\nsecond line'),
         breaker(2, "2-pole", load="Range", amps=50, wire="1/0", material="aluminum"),
         breaker(3, "tandem", {"load": "Den"}, {"load": "", "amps": None, "spare": True}),
+        breaker(6, "quad", {"load": "Range", "amps": 50}, {"load": "Dryer", "amps": 30}),
+        breaker(9, "triplex", {"load": "Hall"}, {"load": "Well", "amps": 30}, {"spare": True}),
         breaker(5, load="=1+1", rooms=[{"name": "+attic"}], notes="-dash"),
     )  # fmt: skip
     p.feeders[0].name = "Kitchen run"
@@ -82,6 +84,14 @@ def test_minimal_hand_made_csv():
     ]  # fmt: skip
 
 
+def test_quad_typed_by_hand():
+    text = "Space,Breaker,Half,Load\n1,2-Pole Tandem,INNER,Dryer\n2,quad,outer,Range"
+    first, second = transfer.read_file("x.csv", text.encode(), panel()).breakers
+    assert (first.kind, second.kind) == ("quad", "quad")
+    assert [(c.load, c.spare) for c in first.circuits] == [("", True), ("Dryer", False)]
+    assert [(c.load, c.spare) for c in second.circuits] == [("Range", False), ("", True)]
+
+
 def test_numbers_typed_in_excel():
     book = Workbook()
     book.active.title = "Panel Directory"
@@ -101,6 +111,8 @@ def test_numbers_typed_in_excel():
         ("Space,Amps\n1,abc", "row 2"),
         ("Space,Breaker\n1,triple", "triple"),
         ("Space,Breaker\n1,tandem", "A or B"),
+        ("Space,Breaker,Half\n1,2-pole tandem,A", "a 2-pole tandem breaker needs Outer or Inner"),
+        ("Space,Breaker,Half\n1,quad,inner\n1,quad,Inner", "Space 1 Inner is listed twice"),
         ("Space,Load\n1,a\n1,b", "listed twice"),
         ("Space,Load\n,a", "Space is empty"),
         ("", '"Space" column'),

@@ -1,4 +1,4 @@
-import { PROTECTION, api, cells, circuitLabel, dateText, h, jacket, byFloor, leg, loadText, roomsText, wireText } from "./common.js";
+import { KINDS, PROTECTION, api, cells, circuitLabel, dateText, h, jacket, byFloor, leg, loadText, partText, roomsText, wireText } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
 const AMPS = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200];
@@ -113,16 +113,17 @@ function kpi(value, total, name, detail, bar) {
 function renderKpis() {
   const s = summary;
   const spare = s.spare_circuits ? `, plus ${s.spare_circuits} spare` : "";
-  const kinds = [[s.one_pole, "one-pole"], [s.two_pole, "two-pole"], [s.tandem, "tandem"]]
+  const kinds = [[s.one_pole, "one-pole"], [s.two_pole, "two-pole"], [s.tandem, "tandem"],
+    [s.quad, "two-pole tandem"], [s.triplex, "triplex"]]
     .filter(([n]) => n).map(([n, k]) => `${n} ${k}`).join(", ");
   const guards = [[s.afci, "AFCI"], [s.gfci, "GFCI"], [s.dual, "both"]]
     .filter(([n]) => n).map(([n, k]) => `${n} ${k}`).join(", ");
   $("kpis").replaceChildren(
     kpi(s.active_circuits, null, "Active circuits", kinds ? kinds + spare : "No breakers entered yet"),
     kpi(s.spaces_open, s.spaces_total, "Spaces remaining",
-      `${s.spaces_used} filled; a 2-pole fills two`, meter(s.spaces_used, s.spaces_total)),
+      `${s.spaces_used} filled; a 240 V breaker fills two`, meter(s.spaces_used, s.spaces_total)),
     kpi(s.positions_open, s.positions_max, "Circuit positions remaining",
-      `${s.positions_used} used; a tandem uses two`, meter(s.positions_used, s.positions_max)),
+      `${s.positions_used} used; a tandem uses two per space`, meter(s.positions_used, s.positions_max)),
     kpi(s.protected, s.active_circuits, "AFCI/GFCI protected", guards || "None yet",
       meter(s.protected, s.active_circuits)),
   );
@@ -170,7 +171,7 @@ function circuitLine(breaker, circuit, i) {
   return h("div", { class: `circuit${circuit.spare ? " spare" : ""}` },
     h("div", { class: "words" },
       h("span", { class: `load${circuit.load || circuit.spare ? "" : " missing"}` },
-        breaker.kind === "tandem" && h("b", {}, "AB"[i]), loadText(circuit)),
+        partText(breaker, i) && h("b", {}, partText(breaker, i)), loadText(circuit)),
       h("span", { class: "meta" }, circuit.rooms.length > 0 && h("span", {}, roomsText(circuit.rooms)), tags)),
     h("span", { class: `wire ${jacket(circuit.wire)}` }, h("span", {}, wireText(circuit))),
     h("span", { class: "handle" }, circuit.amps ?? "?"));
@@ -483,9 +484,14 @@ function roomPicker(circuit) {
       h("button", { type: "button", onclick: add }, "Add")));
 }
 
-function circuitFields(circuit, half) {
+const LEGENDS = {
+  A: "Circuit A", B: "Circuit B", Outer: "Outer handles, 240 V", Inner: "Inner handles, 240 V",
+  Top: "Top handle, 120 V", Middle: "Middle handles, 240 V", Bottom: "Bottom handle, 120 V",
+};
+
+function circuitFields(circuit, legend) {
   return h("fieldset", { class: "circuit-fields" },
-    half && h("legend", {}, `Circuit ${half}`),
+    legend && h("legend", {}, legend),
     field("Load", h("input", { name: "load", value: circuit.load, maxlength: 80, placeholder: "Kitchen counter outlets" })),
     h("div", { class: "pair" },
       field("Breaker size (amps)", h("input", { name: "amps", type: "number", min: 1, max: 400, list: "amps", inputmode: "numeric", value: circuit.amps ?? "" })),
@@ -530,19 +536,21 @@ function editBreaker(space) {
       "1-pole": `120 V. Fills space ${n}.`,
       "2-pole": `240 V. Fills spaces ${n} and ${n + 2}.`,
       tandem: `Two 120 V circuits, ${n}A and ${n}B, sharing space ${n}.`,
+      quad: `Two 240 V circuits sharing spaces ${n} and ${n + 2}. It has four handles: Outer is the top and bottom ones, Inner is the two between them.`,
+      triplex: `One 240 V circuit on the middle handles, with a separate 120 V circuit above and below it. Fills spaces ${n} and ${n + 2}.`,
     }[kind];
   };
   const draw = () => {
-    const count = kind === "tandem" ? 2 : 1;
-    while (circuits.length < count) circuits.push({ ...BLANK });
-    area.replaceChildren(...circuits.slice(0, count).map((c, i) => circuitFields(c, count === 2 ? "AB"[i] : "")));
+    const { parts } = KINDS[kind];
+    while (circuits.length < parts.length) circuits.push({ ...BLANK });
+    area.replaceChildren(...parts.map((part, i) => circuitFields(circuits[i], part && LEGENDS[part])));
     explain();
   };
   const kinds = h("fieldset", { class: "kinds" }, h("legend", {}, "Breaker type"),
-    ["1-pole", "2-pole", "tandem"].map((k) => h("label", {},
+    Object.entries(KINDS).map(([k, { name }]) => h("label", {},
       h("input", { type: "radio", name: "kind", value: k, ...(k === kind ? { checked: true } : {}),
         onchange: () => { read(); kind = k; draw(); } }),
-      k === "tandem" ? "Tandem" : k)));
+      name)));
   draw();
 
   const form = showForm(existing ? `Space ${space}` : `Add a breaker at space ${space}`,
@@ -550,11 +558,10 @@ function editBreaker(space) {
     async () => {
       read();
       const target = Number(spaceInput.value);
-      const count = kind === "tandem" ? 2 : 1;
       await save((p) => {
         // Only drop the entry being edited; a clash with another breaker is reported.
         if (existing) p.breakers = p.breakers.filter((b) => b.space !== space);
-        p.breakers.push({ space: target, kind, circuits: circuits.slice(0, count) });
+        p.breakers.push({ space: target, kind, circuits: circuits.slice(0, KINDS[kind].parts.length) });
       });
       toast(`Space ${target} saved`);
     },

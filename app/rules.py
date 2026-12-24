@@ -1,12 +1,20 @@
 """Space and circuit arithmetic. Every count the app shows is computed here.
 
 A panel sold as "30/40" has 30 physical spaces and allows 40 circuit positions.
-A 1-pole breaker takes one space and one position. A 2-pole takes two spaces on
-the same side (n and n+2), two positions, and feeds one circuit. A tandem takes
-one space, two positions, and feeds two circuits.
+
+| kind    | spaces     | positions | circuits                            |
+|---------|------------|-----------|-------------------------------------|
+| 1-pole  | n          | 1         | one 120 V                           |
+| 2-pole  | n and n+2  | 2         | one 240 V                           |
+| tandem  | n          | 2         | two 120 V                           |
+| quad    | n and n+2  | 4         | two 240 V (a "2-pole tandem")       |
+| triplex | n and n+2  | 4         | one 240 V between two 120 V         |
 """
 
 from .models import Breaker, Circuit, Panel
+
+# What people call each kind, where that differs from the stored value.
+KIND_NAMES = {"quad": "2-pole tandem"}
 
 # Largest breaker normally used with each wire size: the 60 C ampacity column,
 # rounded up to the next standard breaker, and the 15/20/30 A small-wire limits.
@@ -23,19 +31,29 @@ MAX_BREAKER = {
 
 
 def spaces_of(breaker: Breaker) -> list[int]:
-    if breaker.kind == "2-pole":
+    if breaker.kind in ("2-pole", "quad", "triplex"):
         return [breaker.space, breaker.space + 2]
     return [breaker.space]
 
 
 def positions_of(breaker: Breaker) -> int:
-    return 1 if breaker.kind == "1-pole" else 2
+    return len(spaces_of(breaker)) * (1 if breaker.kind in ("1-pole", "2-pole") else 2)
+
+
+def kind_name(breaker: Breaker) -> str:
+    return KIND_NAMES.get(breaker.kind, breaker.kind)
 
 
 def label(breaker: Breaker, index: int = 0) -> str:
-    if breaker.kind == "tandem":
-        return f"{breaker.space}{'AB'[index]}"
-    return "/".join(str(s) for s in spaces_of(breaker))
+    """Circuit number. A and B are the upper and lower handle in one space."""
+    n = breaker.space
+    return {
+        "1-pole": [f"{n}"],
+        "2-pole": [f"{n}/{n + 2}"],
+        "tandem": [f"{n}A", f"{n}B"],
+        "quad": [f"{n}A/{n + 2}B", f"{n}B/{n + 2}A"],
+        "triplex": [f"{n}A", f"{n}B/{n + 2}A", f"{n + 2}B"],
+    }[breaker.kind][index]
 
 
 def errors(panel: Panel) -> list[str]:
@@ -53,12 +71,12 @@ def errors(panel: Panel) -> list[str]:
             if space > panel.spaces:
                 also = f" also needs space {space}" if space != breaker.space else " is installed"
                 found.append(
-                    f"The {breaker.kind} breaker at space {breaker.space}{also}, "
+                    f"The {kind_name(breaker)} breaker at space {breaker.space}{also}, "
                     f"but this panel ends at {panel.spaces}."
                 )
             elif space in taken:
                 found.append(
-                    f"Space {space} is already used by the {taken[space].kind} "
+                    f"Space {space} is already used by the {kind_name(taken[space])} "
                     f"breaker at space {taken[space].space}."
                 )
             else:
@@ -127,13 +145,14 @@ def warnings(panel: Panel) -> list[dict]:
             for message in _circuit_warnings(panel, circuit, label(breaker, i)):
                 found.append({"space": breaker.space, "feeder": None, "message": message})
 
-    tandems = sum(b.kind == "tandem" for b in panel.breakers)
+    # A quad or triplex is a tandem in each of its two spaces.
+    tandems = sum(positions_of(b) - len(spaces_of(b)) for b in panel.breakers)
     allowed = panel.max_circuits - panel.spaces
     if tandems > max(allowed, 0):
         found.append({
             "space": None,
             "feeder": None,
-            "message": f"The panel has {tandems} tandem breakers, but a "
+            "message": f"Spaces filled by tandem breakers: {tandems}. A "
             f"{panel.spaces}/{panel.max_circuits} panel is normally built for {allowed}. "
             "Check the label inside the door.",
         })  # fmt: skip
@@ -179,6 +198,8 @@ def summary(panel: Panel) -> dict:
         "one_pole": kinds.count("1-pole"),
         "two_pole": kinds.count("2-pole"),
         "tandem": kinds.count("tandem"),
+        "quad": kinds.count("quad"),
+        "triplex": kinds.count("triplex"),
         "spaces_total": panel.spaces,
         "spaces_used": used,
         "spaces_open": panel.spaces - used,

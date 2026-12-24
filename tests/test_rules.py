@@ -16,7 +16,10 @@ def test_blank_panel_has_everything_open_and_nothing_to_check():
 
 @pytest.mark.parametrize(
     "kind, spaces, positions, circuits",
-    [("1-pole", 1, 1, 1), ("2-pole", 2, 2, 1), ("tandem", 1, 2, 2)],
+    [
+        ("1-pole", 1, 1, 1), ("2-pole", 2, 2, 1), ("tandem", 1, 2, 2), ("quad", 2, 4, 2),
+        ("triplex", 2, 4, 3),
+    ],  # fmt: skip
 )
 def test_what_each_breaker_type_uses(kind, spaces, positions, circuits):
     s = rules.summary(panel(breaker(1, kind)))
@@ -64,9 +67,10 @@ def test_full_30_40_panel_is_allowed_and_one_more_is_not():
     ]
 
 
+@pytest.mark.parametrize("kind", ["2-pole", "quad", "triplex"])
 @pytest.mark.parametrize("space, ok", [(27, True), (28, True), (29, False), (30, False)])
-def test_two_pole_must_fit_before_the_end(space, ok):
-    assert (rules.errors(panel(breaker(space, "2-pole"))) == []) is ok
+def test_two_space_breakers_must_fit_before_the_end(kind, space, ok):
+    assert (rules.errors(panel(breaker(space, kind))) == []) is ok
 
 
 @pytest.mark.parametrize(
@@ -78,6 +82,10 @@ def test_two_pole_must_fit_before_the_end(space, ok):
         (breaker(1, "2-pole"), breaker(2, "2-pole"), True),
         (breaker(1, "2-pole"), breaker(5, "2-pole"), True),
         (breaker(1, "tandem"), breaker(1), False),
+        (breaker(1, "quad"), breaker(3), False),
+        (breaker(1, "quad"), breaker(2, "triplex"), True),
+        (breaker(1, "triplex"), breaker(3, "tandem"), False),
+        (breaker(1, "triplex"), breaker(5, "quad"), True),
     ],
 )
 def test_overlaps(a, b, ok):
@@ -137,3 +145,26 @@ def test_more_tandems_than_the_panel_is_built_for():
     p = panel(breaker(1, "tandem"), max_circuits=30)
     assert rules.errors(p) == []
     assert "tandem" in messages(p)[0]
+
+
+def test_quads_can_fill_a_30_40_panel():
+    full = [breaker(n, "quad") for n in (1, 2, 5, 6)] + [breaker(9, "triplex")]
+    full += [breaker(n) for n in range(10, 31) if n != 11]
+    s = rules.summary(panel(*full))
+    assert rules.errors(panel(*full)) == []
+    assert (s["spaces_open"], s["positions_open"], s["active_circuits"]) == (0, 0, 31)
+    assert (s["quad"], s["triplex"], s["one_pole"]) == (4, 1, 20)
+    assert messages(panel(*full)) == []
+
+
+def test_quad_circuit_numbers_and_names():
+    quad, triplex = breaker(1, "quad"), breaker(2, "triplex")
+    assert [rules.label(quad, i) for i in range(2)] == ["1A/3B", "1B/3A"]
+    assert [rules.label(triplex, i) for i in range(3)] == ["2A", "2B/4A", "4B"]
+    assert "2-pole tandem breaker at space 29" in rules.errors(panel(breaker(29, "quad")))[0]
+
+
+def test_a_quad_counts_as_two_tandem_spaces():
+    assert messages(panel(breaker(1, "quad"), max_circuits=32)) == []
+    p = panel(breaker(1, "quad"), max_circuits=31)
+    assert messages(p)[0].startswith("Spaces filled by tandem breakers: 2.")

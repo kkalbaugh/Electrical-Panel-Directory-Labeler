@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.models import Breaker, Circuit, Panel
+from app.models import PARTS, Breaker, Circuit, Panel
 from app.storage import blank_feeders
 
 ID = "woodcliff-main-panel"
@@ -11,7 +11,7 @@ ID = "woodcliff-main-panel"
 def breaker(space, kind="1-pole", *circuits, **fields):
     """breaker(5, load="Den") or breaker(5, "tandem", {...}, {...})"""
     if not circuits:
-        circuits = [fields] * (2 if kind == "tandem" else 1)
+        circuits = [fields] * len(PARTS[kind])
     filled = [Circuit(**{"load": "Load", "amps": 20, **c}) for c in circuits]
     return Breaker(space=space, kind=kind, circuits=filled)
 

@@ -1,4 +1,4 @@
-import { api, cells, dateText, h, loadText, byFloor, roomsText, wireText } from "./common.js";
+import { api, cells, dateText, h, loadText, byFloor, partText, roomsText, wireText } from "./common.js";
 
 const id = decodeURIComponent(location.pathname.split("/").pop());
 const query = new URLSearchParams(location.search);
@@ -33,7 +33,7 @@ function grid(compact) {
             const places = compact ? "" : roomsText(c.rooms);
             return h("div", { class: `line${c.spare ? " spare" : ""}` },
               h("div", { class: "fit" },
-                h("span", { class: "load" }, cell.breaker.kind === "tandem" && h("b", {}, `${"AB"[i]} `), loadText(c)),
+                h("span", { class: "load" }, partText(cell.breaker, i) && h("b", {}, `${partText(cell.breaker, i)} `), loadText(c)),
                 h("span", { class: "more" }, [wiring, places].filter(Boolean).join(". "))),
               h("span", { class: "amps" }, amps(c)));
           })),
@@ -55,6 +55,12 @@ function letterPages() {
     `${panel.main_amps} A main breaker`, `${panel.spaces} spaces, up to ${panel.max_circuits} circuits`,
     panel.maker, panel.location,
   ].filter(Boolean).join(", ");
+  const has = (kind) => panel.breakers.some((b) => b.kind === kind);
+  const key = ["Blank rows are open spaces.",
+    has("tandem") && "A and B mark the two halves of a tandem breaker.",
+    has("quad") && "Outer is a 2-pole tandem's top and bottom handles; Inner is the two between them.",
+    has("triplex") && "Middle is a triplex's 240 V circuit.",
+    "Turn off and test a circuit before working on it."].filter(Boolean).join(" ");
   const first = h("section", { class: "page letter" },
     h("header", {}, h("div", {}, h("h1", {}, panel.name), h("p", {}, facts)), h("p", { class: "rev" }, revision())),
     h("dl", { class: "counts" },
@@ -63,7 +69,7 @@ function letterPages() {
         ["AFCI/GFCI protected", `${s.protected} of ${s.active_circuits}`]]
         .map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
     grid(false),
-    h("footer", {}, "Blank rows are open spaces. A and B mark the two halves of a tandem breaker. Turn off and test a circuit before working on it."));
+    h("footer", {}, key));
 
   const table = (name, columns, rows) => h("table", { class: name },
     h("thead", {}, h("tr", {}, columns.map((c) => h("th", {}, c)))), h("tbody", {}, rows));

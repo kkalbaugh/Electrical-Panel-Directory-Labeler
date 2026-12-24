@@ -7,7 +7,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .models import Breaker, Circuit, Feeder, Panel, Room
+from .models import PARTS, Breaker, Circuit, Feeder, Panel, Room
+from .rules import kind_name
 
 CIRCUIT_COLUMNS = [
     "Space", "Half", "Breaker", "Load", "Amps", "Protection", "Locations", "Wire",
@@ -44,7 +45,7 @@ def circuit_rows(panel: Panel) -> list[list]:
     for b in panel.breakers:
         for i, c in enumerate(b.circuits):
             rows.append([
-                b.space, "AB"[i] if b.kind == "tandem" else "", b.kind, c.load, c.amps,
+                b.space, PARTS[b.kind][i], kind_name(b), c.load, c.amps,
                 PROTECTION[c.protection], room_text(c.rooms), f"{c.wire} AWG" if c.wire else "",
                 c.material, c.feeder, "Yes" if c.spare else "", c.notes,
             ])  # fmt: skip
@@ -161,6 +162,7 @@ def _choice(record: dict, column: str, options: dict[str, str], default: str) ->
 KINDS = {
     "1-pole": "1-pole", "1pole": "1-pole", "single": "1-pole", "2-pole": "2-pole",
     "2pole": "2-pole", "double": "2-pole", "tandem": "tandem",
+    "2-poletandem": "quad", "2poletandem": "quad", "quad": "quad", "triplex": "triplex",
 }  # fmt: skip
 PROTECTIONS = {
     "standard": "standard", "none": "standard", "afci": "afci", "gfci": "gfci",
@@ -190,16 +192,18 @@ def _breakers(records: list[dict]) -> list[Breaker]:
         if len(kinds) > 1:
             raise ImportProblem(f"Space {space} is listed with more than one breaker type.")
         kind = kinds.pop()
-        slots: list[Circuit | None] = [None, None] if kind == "tandem" else [None]
+        parts = PARTS[kind]
+        slots: list[Circuit | None] = [None] * len(parts)
         for r in group:
-            half = r.get("Half", "").upper()
-            if kind == "tandem" and half not in ("A", "B"):
+            part = r.get("Half", "").capitalize() if len(parts) > 1 else ""
+            if part not in parts:
                 raise ImportProblem(
-                    f"{r['where']} row {r['line']}: a tandem breaker needs A or B in Half."
+                    f"{r['where']} row {r['line']}: a {r['Breaker'].lower()} breaker needs "
+                    f"{' or '.join(parts)} in Half."
                 )
-            index = 1 if kind == "tandem" and half == "B" else 0
+            index = parts.index(part)
             if slots[index]:
-                raise ImportProblem(f"Space {space}{half} is listed twice.")
+                raise ImportProblem(f"Space {space} {part}".rstrip() + " is listed twice.")
             slots[index] = Circuit(
                 load=r.get("Load", ""),
                 amps=_number(r, "Amps"),
@@ -211,7 +215,7 @@ def _breakers(records: list[dict]) -> list[Breaker]:
                 spare=_choice(r, "Spare", YES_NO, "no") == "yes",
                 notes=r.get("Notes", ""),
             )
-        # A tandem listed with one half: the missing half is a spare.
+        # A tandem listed without all its parts: the missing ones are spares.
         circuits = [c or Circuit(spare=True) for c in slots]
         breakers.append(Breaker(space=space, kind=kind, circuits=circuits))
     return breakers

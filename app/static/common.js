@@ -2,6 +2,21 @@
 
 export const PROTECTION = { standard: "Standard", afci: "AFCI", gfci: "GFCI", dual: "AFCI + GFCI" };
 
+/** Each breaker type: how many spaces it fills and what each of its circuits is called. */
+export const KINDS = {
+  "1-pole": { name: "1-pole", spaces: 1, parts: [""] },
+  "2-pole": { name: "2-pole", spaces: 2, parts: [""] },
+  tandem: { name: "Tandem", spaces: 1, parts: ["A", "B"] },
+  quad: { name: "2-pole tandem", spaces: 2, parts: ["Outer", "Inner"] },
+  triplex: { name: "Triplex", spaces: 2, parts: ["Top", "Middle", "Bottom"] },
+};
+
+/** What to print before a circuit's load: "A", "Outer:" or nothing. */
+export const partText = (breaker, i) => {
+  const part = KINDS[breaker.kind].parts[i];
+  return part.length > 1 ? `${part}:` : part;
+};
+
 /** h("div", {class: "x", onclick: fn}, child, ...). Text is always inserted as text. */
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -36,13 +51,13 @@ export async function api(path, options = {}) {
 
 /**
  * Every cell of the panel in physical order: one per breaker or open space.
- * `row` starts at 1, `span` is 2 for a 2-pole breaker, `side` is "left" (odd) or "right" (even).
+ * `row` starts at 1, `span` is how many spaces it fills, `side` is "left" (odd) or "right" (even).
  */
 export function cells(panel) {
   const at = new Map();
   for (const breaker of panel.breakers) {
     at.set(breaker.space, breaker);
-    if (breaker.kind === "2-pole") at.set(breaker.space + 2, "covered");
+    if (KINDS[breaker.kind].spaces === 2) at.set(breaker.space + 2, "covered");
   }
   const found = [];
   for (let space = 1; space <= panel.spaces; space++) {
@@ -51,7 +66,7 @@ export function cells(panel) {
     found.push({
       space,
       row: Math.ceil(space / 2),
-      span: breaker?.kind === "2-pole" ? 2 : 1,
+      span: breaker ? KINDS[breaker.kind].spaces : 1,
       side: space % 2 ? "left" : "right",
       breaker: breaker ?? null,
     });
@@ -62,10 +77,14 @@ export function cells(panel) {
 /** Rows alternate between the two hot legs: 1 and 2 on A, 3 and 4 on B, and so on. */
 export const leg = (space) => (Math.ceil(space / 2) % 2 ? "a" : "b");
 
-export const circuitLabel = (breaker, i) =>
-  breaker.kind === "tandem" ? `${breaker.space}${"AB"[i]}`
-  : breaker.kind === "2-pole" ? `${breaker.space}/${breaker.space + 2}`
-  : `${breaker.space}`;
+/** Circuit number, matching label() in rules.py. A and B are the two handles in one space. */
+export const circuitLabel = ({ space: n, kind }, i) => ({
+  "1-pole": [`${n}`],
+  "2-pole": [`${n}/${n + 2}`],
+  tandem: [`${n}A`, `${n}B`],
+  quad: [`${n}A/${n + 2}B`, `${n}B/${n + 2}A`],
+  triplex: [`${n}A`, `${n}B/${n + 2}A`, `${n + 2}B`],
+})[kind][i];
 
 export const wireText = (item) =>
   item.wire ? `${item.wire} AWG${item.material === "aluminum" ? " Al" : ""}` : "";

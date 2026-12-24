@@ -52,9 +52,11 @@ This needs SSH key access to the container. It sends the committed code to
 | 1-pole, 120 V | 1 | 1 | 1 |
 | 2-pole, 240 V | 2, on the same side (3 and 5) | 1 | 2 |
 | Tandem, 120 V | 1 | 2 (A and B) | 2 |
+| 2-pole tandem (quad): two 240 V circuits | 2, on the same side | 2 (Outer and Inner) | 4 |
+| Triplex: a 240 V circuit between two 120 V ones | 2, on the same side | 3 (Top, Middle, Bottom) | 4 |
 
 A panel labeled 30/40 has 30 spaces and 40 circuit positions. Set yours under **Panel details**.
-The app refuses overlapping breakers, a 2-pole that runs past the last space, and more
+The app refuses overlapping breakers, a breaker that runs past the last space, and more
 positions than the panel allows. Mark a breaker that feeds nothing as **Spare**: it takes
 space but isn't an active circuit.
 

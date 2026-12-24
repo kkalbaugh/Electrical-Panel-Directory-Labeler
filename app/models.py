@@ -5,12 +5,24 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-BreakerKind = Literal["1-pole", "2-pole", "tandem"]
+BreakerKind = Literal["1-pole", "2-pole", "tandem", "quad", "triplex"]
 Protection = Literal["standard", "afci", "gfci", "dual"]
 Material = Literal["copper", "aluminum"]
 Wire = Literal[
     "", "14", "12", "10", "8", "6", "4", "3", "2", "1", "1/0", "2/0", "3/0", "4/0"
 ]
+
+
+# Which part of the breaker each circuit is, in the order `Breaker.circuits` lists them.
+# A quad is two 2-pole breakers in one body and a triplex is a 2-pole between two
+# 1-poles. Both fill two spaces, and the 2-pole in the middle is the "inner" pair.
+PARTS: dict[str, list[str]] = {
+    "1-pole": [""],
+    "2-pole": [""],
+    "tandem": ["A", "B"],
+    "quad": ["Outer", "Inner"],
+    "triplex": ["Top", "Middle", "Bottom"],
+}
 
 
 def text(limit: int):
@@ -73,7 +85,7 @@ class Breaker(Model):
 
     @model_validator(mode="after")
     def circuit_count(self):
-        need = 2 if self.kind == "tandem" else 1
+        need = len(PARTS[self.kind])
         if len(self.circuits) != need:
             raise ValueError(f"a {self.kind} breaker needs {need} circuit entries")
         return self
