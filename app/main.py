@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field, ValidationError
 
 from . import rules, transfer
+from .mcp_server import create_mcp, mcp_routes
 from .models import Model, Panel, text
 from .storage import Invalid, NotFound, Stale, Store, blank_feeders, dump
 
@@ -40,8 +41,13 @@ def view(panel: Panel) -> dict:
 
 
 def create_app(data_dir: Path) -> FastAPI:
-    app = FastAPI(title="Electrical Panel Directory")
     store = Store(data_dir)
+    mcp = create_mcp(store)
+    agent_routes = mcp_routes(mcp)
+    app = FastAPI(
+        title="Electrical Panel Directory", lifespan=lambda _: mcp.session_manager.run()
+    )
+    app.router.routes.extend(agent_routes)
 
     @app.middleware("http")
     async def same_site_only(request: Request, call_next):

@@ -15,6 +15,8 @@ and Feeder Lines 1-14. You can add as many other panels as you like.
 - **Printing**: a letter sheet (directory, feeder schedule, breakers by location) and a door insert that you
   size to your panel's card holder and cut along the corner marks.
 - **Import and export** as Excel, CSV or JSON.
+- **For AI agents**: a read-only MCP server, so an assistant can answer "which breaker is the
+  dishwasher on?".
 
 ## Run it
 
@@ -28,7 +30,8 @@ Open http://localhost:8080. Use another port with `PANEL_PORT=9000 docker compos
 On Linux, first let the app's user write to the data folder:
 `mkdir -p data && sudo chown 10001:10001 data`.
 
-**There is no login.** Anyone who can reach the address can view and edit, so keep it on
+**There is no login.** Anyone who can reach the address can view and edit (agents using MCP can
+only view), so keep it on
 your home network and don't expose it to the internet.
 
 ## On the Proxmox server
@@ -44,6 +47,28 @@ sh deploy/push-to-proxmox.sh
 This needs SSH key access to the container. It sends the committed code to
 `/opt/panel-directory`, rebuilds, and waits until the app reports healthy.
 `/opt/panel-directory/.deployed-commit` names the commit that is running.
+
+## Let AI agents read it (MCP)
+
+The app is also an MCP server, at `/mcp` on the same address. Connect Claude Code with:
+
+```sh
+claude mcp add --transport http --scope user panel-directory http://192.168.3.34:8080/mcp
+```
+
+Other agents need the same address and the "Streamable HTTP" transport, with no login. The
+agent has to run on your home network: cloud services, including connectors added on
+claude.ai, can't reach it.
+
+| Tool | What it answers |
+|---|---|
+| `panel_find_circuits` | Which breaker controls a device, room, floor, space number or feeder line |
+| `panel_get_directory` | One whole panel: details, capacity, open spaces, every circuit, things to check |
+| `panel_list_locations` | Every room and outdoor spot with the circuits that feed it |
+| `panel_list_feeders` | Feeder lines with their cable, route and circuits |
+| `panel_list` | Which panels are on record |
+
+The tools can't change anything. Requests from web pages are refused.
 
 ## How spaces and circuits are counted
 
