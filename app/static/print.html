@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print panel directory</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/print.css">
+<script type="module" src="/static/print.js"></script>
+</head>
+<body>
+<form id="controls">
+  <a href="/" id="back">Back to the panel</a>
+  <fieldset>
+    <label><input type="radio" name="format" value="letter"> Letter sheet</label>
+    <label><input type="radio" name="format" value="insert"> Door insert</label>
+  </fieldset>
+  <fieldset id="size">
+    <label>Width <input type="number" name="width" min="3.5" max="7.5" step="any" required> in</label>
+    <label>Height <input type="number" name="height" min="5" max="10" step="any" required> in</label>
+    <button type="button" id="keep">Remember this size</button>
+  </fieldset>
+  <button type="button" id="go">Print</button>
+  <p id="hint" role="status"></p>
+</form>
+<main id="pages"></main>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electrical Panel Directory</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1 id="panel-name">Loading panel</h1>
+    <p id="panel-sub"></p>
+  </div>
+  <div class="actions">
+    <label class="switcher">Panel <select id="panel-switch"></select></label>
+    <button type="button" id="details">Panel details</button>
+    <button type="button" id="new-panel">New panel</button>
+    <button type="button" id="files">Import or export</button>
+    <a class="button primary" id="print" href="#">Print</a>
+  </div>
+</header>
+
+<main>
+  <section id="kpis" class="kpis" aria-label="Capacity" aria-live="polite"></section>
+
+  <div class="bar">
+    <nav class="tabs" aria-label="Views">
+      <button type="button" data-view="directory" aria-pressed="true">Panel directory</button>
+      <button type="button" data-view="feeders" aria-pressed="false">Feeder lines</button>
+    </nav>
+    <label class="search">Find <input type="search" id="search" autocomplete="off"></label>
+    <label class="zone">Zone <select id="zone"></select></label>
+    <p id="match" role="status"></p>
+  </div>
+
+  <div class="work">
+    <div id="view"></div>
+    <aside id="side"></aside>
+  </div>
+</main>
+
+<dialog id="dialog"></dialog>
+<p id="toast" role="status"></p>
+<noscript>This app needs JavaScript turned on.</noscript>
+</body>
+</html>

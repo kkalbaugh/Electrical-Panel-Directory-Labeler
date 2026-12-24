@@ -1,0 +1,5 @@
+# Live panel data stays out of git; see "Back up and restore" in the README.
+/data/
+__pycache__/
+.pytest_cache/
+.venv/

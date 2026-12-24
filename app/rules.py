@@ -1,0 +1,184 @@
+"""Space and circuit arithmetic. Every count the app shows is computed here.
+
+A panel sold as "30/40" has 30 physical spaces and allows 40 circuit positions.
+A 1-pole breaker takes one space and one position. A 2-pole takes two spaces on
+the same side (n and n+2), two positions, and feeds one circuit. A tandem takes
+one space, two positions, and feeds two circuits.
+"""
+
+from .models import Breaker, Circuit, Panel
+
+# Largest breaker normally used with each wire size: the 60 C ampacity column,
+# rounded up to the next standard breaker, and the 15/20/30 A small-wire limits.
+MAX_BREAKER = {
+    "copper": {
+        "14": 15, "12": 20, "10": 30, "8": 40, "6": 60, "4": 70, "3": 90, "2": 100,
+        "1": 110, "1/0": 125, "2/0": 150, "3/0": 175, "4/0": 200,
+    },
+    "aluminum": {
+        "14": 0, "12": 15, "10": 25, "8": 35, "6": 40, "4": 60, "3": 70, "2": 80,
+        "1": 90, "1/0": 100, "2/0": 125, "3/0": 150, "4/0": 150,
+    },
+}  # fmt: skip
+
+
+def spaces_of(breaker: Breaker) -> list[int]:
+    if breaker.kind == "2-pole":
+        return [breaker.space, breaker.space + 2]
+    return [breaker.space]
+
+
+def positions_of(breaker: Breaker) -> int:
+    return 1 if breaker.kind == "1-pole" else 2
+
+
+def label(breaker: Breaker, index: int = 0) -> str:
+    if breaker.kind == "tandem":
+        return f"{breaker.space}{'AB'[index]}"
+    return "/".join(str(s) for s in spaces_of(breaker))
+
+
+def errors(panel: Panel) -> list[str]:
+    """Problems that make the panel physically impossible. These block a save."""
+    found = []
+    if panel.max_circuits < panel.spaces:
+        found.append(
+            f"The circuit limit ({panel.max_circuits}) can't be lower than the "
+            f"number of spaces ({panel.spaces})."
+        )
+
+    taken: dict[int, Breaker] = {}
+    for breaker in sorted(panel.breakers, key=lambda b: b.space):
+        for space in spaces_of(breaker):
+            if space > panel.spaces:
+                also = f" also needs space {space}" if space != breaker.space else " is installed"
+                found.append(
+                    f"The {breaker.kind} breaker at space {breaker.space}{also}, "
+                    f"but this panel ends at {panel.spaces}."
+                )
+            elif space in taken:
+                found.append(
+                    f"Space {space} is already used by the {taken[space].kind} "
+                    f"breaker at space {taken[space].space}."
+                )
+            else:
+                taken[space] = breaker
+
+    used = sum(positions_of(b) for b in panel.breakers)
+    if used > panel.max_circuits:
+        found.append(
+            f"That needs {used} circuit positions, but this panel allows "
+            f"{panel.max_circuits}."
+        )
+
+    numbers = [f.number for f in panel.feeders]
+    for number in sorted({n for n in numbers if numbers.count(n) > 1}):
+        found.append(f"Feeder line {number} is listed twice.")
+    for breaker in panel.breakers:
+        for i, circuit in enumerate(breaker.circuits):
+            if circuit.feeder is not None and circuit.feeder not in numbers:
+                found.append(
+                    f"Circuit {label(breaker, i)} is linked to feeder line "
+                    f"{circuit.feeder}, which doesn't exist."
+                )
+    return found
+
+
+def _wire(size: str, material: str) -> str:
+    return f"{size} AWG {material}"
+
+
+def _circuit_warnings(panel: Panel, circuit: Circuit, name: str) -> list[str]:
+    found = []
+    if not circuit.spare:
+        if not circuit.load:
+            found.append(f"Circuit {name} has no load description.")
+        if circuit.amps is None:
+            found.append(f"Circuit {name} has no breaker size.")
+    if circuit.wire and circuit.amps:
+        limit = MAX_BREAKER[circuit.material][circuit.wire]
+        if circuit.amps > limit:
+            size = _wire(circuit.wire, circuit.material)
+            usual = f"normally goes with {limit} A or less" if limit else "is not used"
+            found.append(
+                f"Circuit {name} has a {circuit.amps} A breaker on {size}, which {usual}."
+            )
+    feeder = next((f for f in panel.feeders if f.number == circuit.feeder), None)
+    if feeder and circuit.wire and feeder.wire:
+        ours, theirs = (
+            _wire(circuit.wire, circuit.material),
+            _wire(feeder.wire, feeder.material),
+        )
+        if ours != theirs:
+            found.append(
+                f"Circuit {name} lists {ours}, but feeder line {feeder.number} "
+                f"lists {theirs}."
+            )
+    return found
+
+
+def warnings(panel: Panel) -> list[dict]:
+    """Things worth checking. These never block a save."""
+    found = []
+    linked = set()
+    for breaker in sorted(panel.breakers, key=lambda b: b.space):
+        for i, circuit in enumerate(breaker.circuits):
+            linked.add(circuit.feeder)
+            for message in _circuit_warnings(panel, circuit, label(breaker, i)):
+                found.append({"space": breaker.space, "feeder": None, "message": message})
+
+    tandems = sum(b.kind == "tandem" for b in panel.breakers)
+    allowed = panel.max_circuits - panel.spaces
+    if tandems > max(allowed, 0):
+        found.append({
+            "space": None,
+            "feeder": None,
+            "message": f"The panel has {tandems} tandem breakers, but a "
+            f"{panel.spaces}/{panel.max_circuits} panel is normally built for {allowed}. "
+            "Check the label inside the door.",
+        })  # fmt: skip
+
+    for f in sorted(panel.feeders, key=lambda f: f.number):
+        described = any([f.name, f.cable, f.wire, f.origin, f.destination, f.length_ft])
+        if described and f.number not in linked:
+            found.append({
+                "space": None,
+                "feeder": f.number,
+                "message": f"Feeder line {f.number} isn't linked to a circuit.",
+            })  # fmt: skip
+    return found
+
+
+def summary(panel: Panel) -> dict:
+    active = [c for b in panel.breakers for c in b.circuits if not c.spare]
+    used = sum(len(spaces_of(b)) for b in panel.breakers)
+    positions = sum(positions_of(b) for b in panel.breakers)
+    kinds = [b.kind for b in panel.breakers]
+
+    circuits_by_feeder: dict[int, list[dict]] = {f.number: [] for f in panel.feeders}
+    for breaker in sorted(panel.breakers, key=lambda b: b.space):
+        for i, circuit in enumerate(breaker.circuits):
+            if circuit.feeder in circuits_by_feeder:
+                circuits_by_feeder[circuit.feeder].append(
+                    {"space": breaker.space, "label": label(breaker, i), "load": circuit.load}
+                )
+
+    return {
+        "active_circuits": len(active),
+        "spare_circuits": sum(c.spare for b in panel.breakers for c in b.circuits),
+        "one_pole": kinds.count("1-pole"),
+        "two_pole": kinds.count("2-pole"),
+        "tandem": kinds.count("tandem"),
+        "spaces_total": panel.spaces,
+        "spaces_used": used,
+        "spaces_open": panel.spaces - used,
+        "positions_max": panel.max_circuits,
+        "positions_used": positions,
+        "positions_open": panel.max_circuits - positions,
+        "protected": sum(c.protection != "standard" for c in active),
+        "afci": sum(c.protection == "afci" for c in active),
+        "gfci": sum(c.protection == "gfci" for c in active),
+        "dual": sum(c.protection == "dual" for c in active),
+        "circuits_by_feeder": circuits_by_feeder,
+        "warnings": warnings(panel),
+    }

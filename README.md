@@ -1,2 +1,90 @@
-# Electrical-Panel-Directory-Labeler
-A system to track and print electrical panel inserts
+# Electrical Panel Directory
+
+A small web app that documents an electrical panel and prints a directory for it.
+It starts with a blank **Woodcliff main panel**: 200 A, 30 spaces, up to 40 circuits,
+and Feeder Lines 1-14. You can add as many other panels as you like.
+
+- **Panel directory** laid out like the real panel, odd spaces on the left and even on the
+  right: load, amps, AFCI/GFCI protection, zone, wire size and feeder line.
+- **Live capacity** at the top: active circuits, spaces remaining, circuit positions
+  remaining, and AFCI/GFCI-protected circuits.
+- **Feeder lines** cross-referenced with the circuits they feed. The link is stored once,
+  on the circuit, so the two lists can't disagree.
+- **Printing**: a letter sheet (directory, then feeder schedule) and a door insert that you
+  size to your panel's card holder and cut along the corner marks.
+- **Import and export** as Excel, CSV or JSON.
+
+## Run it
+
+You need Docker.
+
+```sh
+docker compose up -d --build
+```
+
+Open http://localhost:8080. Use another port with `PANEL_PORT=9000 docker compose up -d`.
+On Linux, first let the app's user write to the data folder:
+`mkdir -p data && sudo chown 10001:10001 data`.
+
+**There is no login.** Anyone who can reach the address can view and edit, so keep it on
+your home network and don't expose it to the internet.
+
+## On the Proxmox server
+
+The app runs in container **108 `panel-directory`** (Debian 13 with Docker), at
+http://192.168.3.34:8080, and starts with the server. Its address comes from DHCP, so
+reserve it in the router. After committing a change, deploy it with:
+
+```sh
+sh deploy/push-to-proxmox.sh
+```
+
+This needs SSH key access to the container. It sends the committed code to
+`/opt/panel-directory`, rebuilds, and waits until the app reports healthy.
+`/opt/panel-directory/.deployed-commit` names the commit that is running.
+
+## How spaces and circuits are counted
+
+| Breaker | Spaces | Circuits | Circuit positions |
+|---|---|---|---|
+| 1-pole, 120 V | 1 | 1 | 1 |
+| 2-pole, 240 V | 2, on the same side (3 and 5) | 1 | 2 |
+| Tandem, 120 V | 1 | 2 (A and B) | 2 |
+
+A panel labeled 30/40 has 30 spaces and 40 circuit positions. Set yours under **Panel details**.
+The app refuses overlapping breakers, a 2-pole that runs past the last space, and more
+positions than the panel allows. Mark a breaker that feeds nothing as **Spare**: it takes
+space but isn't an active circuit.
+
+**Things to check** lists softer problems, such as a breaker that looks too large for its
+wire. It compares common 60 °C limits and doesn't know about motors, long runs or local
+rules, so treat it as a reminder and not a code ruling.
+
+## Back up and restore
+
+Each panel is one readable JSON file in `data/panels`. The last 50 versions of each are in
+`data/backups`, and deleted panels go to `data/trash`.
+
+- **Back up:** choose **Import or export**, then **JSON**, or copy the `data` folder.
+- **Restore:** import that JSON file, or a file from `data/backups`, into any panel.
+
+`data` is left out of git because it describes your home. If the repo is private and you
+want your panel versioned with it, export the JSON and commit it, for example in `panels/`.
+
+## Work on the code
+
+```sh
+python -m venv .venv
+.venv/Scripts/pip install -r requirements-dev.txt      # .venv/bin/pip on Linux and macOS
+.venv/Scripts/python -m pytest
+.venv/Scripts/python -m uvicorn app.main:from_environment --factory --reload
+```
+
+| Path | What it does |
+|---|---|
+| `app/rules.py` | All counting, limits and warnings |
+| `app/models.py` | What a panel file contains |
+| `app/storage.py` | Saving, backups, and refusing edits based on an old version |
+| `app/transfer.py` | Excel, CSV and JSON import/export |
+| `app/static/` | The editor and print pages (plain JavaScript, no build step) |
+| `templates/` | The blank panel used on first start |

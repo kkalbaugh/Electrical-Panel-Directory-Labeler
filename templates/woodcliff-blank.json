@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "id": "woodcliff-main-panel",
+  "revision": 0,
+  "updated_at": "",
+  "name": "Woodcliff main panel",
+  "location": "",
+  "maker": "",
+  "notes": "",
+  "main_amps": 200,
+  "spaces": 30,
+  "max_circuits": 40,
+  "breakers": [],
+  "feeders": [
+    {
+      "number": 1,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 2,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 3,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 4,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 5,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 6,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 7,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 8,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 9,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 10,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 11,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 12,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 13,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    },
+    {
+      "number": 14,
+      "name": "",
+      "cable": "",
+      "wire": "",
+      "material": "copper",
+      "origin": "",
+      "destination": "",
+      "length_ft": null,
+      "notes": ""
+    }
+  ],
+  "insert": {
+    "width": 5.5,
+    "height": 8.5
+  }
+}
