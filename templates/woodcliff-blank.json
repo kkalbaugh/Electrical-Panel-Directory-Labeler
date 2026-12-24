@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "woodcliff-main-panel",
   "revision": 0,
   "updated_at": "",
@@ -167,6 +167,7 @@
       "notes": ""
     }
   ],
+  "rooms": [],
   "insert": {
     "width": 5.5,
     "height": 8.5

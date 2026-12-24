@@ -5,12 +5,14 @@ It starts with a blank **Woodcliff main panel**: 200 A, 30 spaces, up to 40 circ
 and Feeder Lines 1-14. You can add as many other panels as you like.
 
 - **Panel directory** laid out like the real panel, odd spaces on the left and even on the
-  right: load, amps, AFCI/GFCI protection, zone, wire size and feeder line.
+  right: load, amps, AFCI/GFCI protection, locations, wire size and feeder line.
+- **Locations**: tag each breaker with every room or outdoor spot it feeds and the floor it
+  is on, filter by room or floor, and look up which breakers feed a room.
 - **Live capacity** at the top: active circuits, spaces remaining, circuit positions
   remaining, and AFCI/GFCI-protected circuits.
 - **Feeder lines** cross-referenced with the circuits they feed. The link is stored once,
   on the circuit, so the two lists can't disagree.
-- **Printing**: a letter sheet (directory, then feeder schedule) and a door insert that you
+- **Printing**: a letter sheet (directory, feeder schedule, breakers by location) and a door insert that you
   size to your panel's card holder and cut along the corner marks.
 - **Import and export** as Excel, CSV or JSON.
 

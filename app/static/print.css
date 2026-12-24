@@ -26,7 +26,12 @@ h1, p, dl, dd { margin: 0; }
 .counts dt { display: inline; }
 .counts dd { display: inline; margin-left: .06in; font-size: 11pt; font-weight: 600; }
 .notes { margin-top: .2in; font-size: 10pt; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
-.notes h2 { margin: 0 0 .04in; font-size: 12pt; }
+.part { margin-top: .3in; }
+.part h2 { margin: 0; font-size: 15pt; font-weight: 600; break-after: avoid; }
+.part .notes { margin-top: .06in; }
+.rooms tbody th, .rooms td { height: .3in; font-size: 9.5pt; text-align: left; }
+.rooms th:nth-child(1) { width: 18%; }
+.rooms th:nth-child(2) { width: 24%; }
 .letter footer { margin-top: .08in; font-size: 8pt; }
 
 .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) .38in .38in minmax(0, 1fr); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); border: 1pt solid #000; font-size: clamp(6pt, calc(170pt / var(--rows)), 11.5pt); line-height: 1.12; }
@@ -53,15 +58,15 @@ tr { break-inside: avoid; }
 th, td { height: .42in; padding: .04in .06in; border: .5pt solid #000; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 thead th { height: auto; background: #000; color: #fff; overflow-wrap: normal; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 tbody th { font-size: 12pt; text-align: center; }
-th:nth-child(1) { width: 6%; }
-th:nth-child(2) { width: 15%; }
-th:nth-child(3) { width: 11%; }
-th:nth-child(4) { width: 8%; }
-th:nth-child(5) { width: 11%; }
-th:nth-child(6) { width: 11%; }
-th:nth-child(7) { width: 8%; }
-th:nth-child(8) { width: 10%; }
-th:nth-child(9) { width: 20%; }
+.feeders th:nth-child(1) { width: 6%; }
+.feeders th:nth-child(2) { width: 15%; }
+.feeders th:nth-child(3) { width: 11%; }
+.feeders th:nth-child(4) { width: 8%; }
+.feeders th:nth-child(5) { width: 11%; }
+.feeders th:nth-child(6) { width: 11%; }
+.feeders th:nth-child(7) { width: 8%; }
+.feeders th:nth-child(8) { width: 10%; }
+.feeders th:nth-child(9) { width: 20%; }
 
 .insert-page { height: 11in; display: grid; place-content: center; }
 .insert-frame { position: relative; }

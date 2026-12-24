@@ -156,12 +156,22 @@ def summary(panel: Panel) -> dict:
     kinds = [b.kind for b in panel.breakers]
 
     circuits_by_feeder: dict[int, list[dict]] = {f.number: [] for f in panel.feeders}
+    circuits_by_room: dict[tuple, list[dict]] = {r.key: [] for r in panel.rooms}
+    untagged = []
     for breaker in sorted(panel.breakers, key=lambda b: b.space):
         for i, circuit in enumerate(breaker.circuits):
+            entry = {
+                "space": breaker.space,
+                "label": label(breaker, i),
+                "load": circuit.load,
+                "amps": circuit.amps,
+            }
             if circuit.feeder in circuits_by_feeder:
-                circuits_by_feeder[circuit.feeder].append(
-                    {"space": breaker.space, "label": label(breaker, i), "load": circuit.load}
-                )
+                circuits_by_feeder[circuit.feeder].append(entry)
+            for room in circuit.rooms:
+                circuits_by_room[room.key].append(entry)
+            if not circuit.rooms and not circuit.spare:
+                untagged.append(entry)
 
     return {
         "active_circuits": len(active),
@@ -180,5 +190,10 @@ def summary(panel: Panel) -> dict:
         "gfci": sum(c.protection == "gfci" for c in active),
         "dual": sum(c.protection == "dual" for c in active),
         "circuits_by_feeder": circuits_by_feeder,
+        "locations": [
+            {"name": r.name, "floor": r.floor, "circuits": circuits_by_room[r.key]}
+            for r in panel.rooms
+        ],
+        "untagged": untagged,
         "warnings": warnings(panel),
     }

@@ -1,4 +1,4 @@
-import { api, cells, dateText, h, loadText, wireText } from "./common.js";
+import { api, cells, dateText, h, loadText, byFloor, roomsText, wireText } from "./common.js";
 
 const id = decodeURIComponent(location.pathname.split("/").pop());
 const query = new URLSearchParams(location.search);
@@ -28,11 +28,13 @@ function grid(compact) {
           circuits.map((c, i) => {
             const details = compact
               ? [SHORT[c.protection]]
-              : [c.zone, wireText(c), SHORT[c.protection], c.feeder !== null && `Feeder ${c.feeder}`];
+              : [wireText(c), SHORT[c.protection], c.feeder !== null && `Feeder ${c.feeder}`];
+            const wiring = details.filter(Boolean).join(", ");
+            const places = compact ? "" : roomsText(c.rooms);
             return h("div", { class: `line${c.spare ? " spare" : ""}` },
               h("div", { class: "fit" },
                 h("span", { class: "load" }, cell.breaker.kind === "tandem" && h("b", {}, `${"AB"[i]} `), loadText(c)),
-                h("span", { class: "more" }, details.filter(Boolean).join(", "))),
+                h("span", { class: "more" }, [wiring, places].filter(Boolean).join(". "))),
               h("span", { class: "amps" }, amps(c)));
           })),
         numbers.map((n, i) => h("div", {
@@ -63,18 +65,25 @@ function letterPages() {
     grid(false),
     h("footer", {}, "Blank rows are open spaces. A and B mark the two halves of a tandem breaker. Turn off and test a circuit before working on it."));
 
-  const second = h("section", { class: "page letter flow" },
-    h("header", {}, h("div", {}, h("h1", {}, panel.feeders.length ? "Feeder lines" : "Panel notes"), h("p", {}, panel.name)), h("p", { class: "rev" }, revision())),
-    panel.feeders.length > 0 && h("table", {},
-      h("thead", {}, h("tr", {}, ["Line", "Name", "Cable", "Wire", "From", "To", "Length", "Circuits", "Notes"].map((c) => h("th", {}, c)))),
-      h("tbody", {}, panel.feeders.map((f) => h("tr", {},
-        h("th", {}, f.number), h("td", {}, f.name), h("td", {}, f.cable), h("td", {}, wireText(f)),
-        h("td", {}, f.origin), h("td", {}, f.destination),
-        h("td", {}, f.length_ft === null ? "" : `${f.length_ft} ft`),
-        h("td", {}, (summary.circuits_by_feeder[f.number] ?? []).map((c) => c.label).join(", ")),
-        h("td", {}, f.notes))))),
-    panel.notes && h("div", { class: "notes" }, panel.feeders.length > 0 && h("h2", {}, "Panel notes"), h("p", {}, panel.notes)));
-  return panel.feeders.length || panel.notes ? [first, second] : [first];
+  const table = (name, columns, rows) => h("table", { class: name },
+    h("thead", {}, h("tr", {}, columns.map((c) => h("th", {}, c)))), h("tbody", {}, rows));
+  const cell = (value) => h("td", {}, value);
+  const parts = [];
+  if (panel.feeders.length) parts.push(["Feeder lines", table("feeders",
+    ["Line", "Name", "Cable", "Wire", "From", "To", "Length", "Circuits", "Notes"],
+    panel.feeders.map((f) => h("tr", {}, h("th", {}, f.number),
+      [f.name, f.cable, wireText(f), f.origin, f.destination, f.length_ft === null ? "" : `${f.length_ft} ft`,
+        s.circuits_by_feeder[f.number].map((c) => c.label).join(", "), f.notes].map(cell))))]);
+  if (panel.rooms.length) parts.push(["Breakers by location", table("rooms", ["Floor", "Location", "Breakers"],
+    byFloor(s.locations).flatMap(([floor, rooms]) => rooms.map((r) => h("tr", {}, cell(floor), h("th", {}, r.name),
+      cell(r.circuits.map((c) => `${c.label} ${c.load || "Not described"}`).join(", "))))))]);
+  if (panel.notes) parts.push(["Panel notes", h("p", { class: "notes" }, panel.notes)]);
+  if (!parts.length) return [first];
+
+  const [[title, body], ...rest] = parts;
+  return [first, h("section", { class: "page letter flow" },
+    h("header", {}, h("div", {}, h("h1", {}, title), h("p", {}, panel.name)), h("p", { class: "rev" }, revision())),
+    body, rest.map(([name, content]) => h("div", { class: "part" }, h("h2", {}, name), content)))];
 }
 
 // ---------------------------------------------------------------- door insert

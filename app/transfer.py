@@ -7,15 +7,17 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .models import Breaker, Circuit, Feeder, Panel
+from .models import Breaker, Circuit, Feeder, Panel, Room
 
 CIRCUIT_COLUMNS = [
-    "Space", "Half", "Breaker", "Load", "Amps", "Protection", "Zone", "Wire",
+    "Space", "Half", "Breaker", "Load", "Amps", "Protection", "Locations", "Wire",
     "Material", "Feeder", "Spare", "Notes",
 ]  # fmt: skip
 FEEDER_COLUMNS = [
     "Line", "Name", "Cable", "Wire", "Material", "From", "To", "Length (ft)", "Notes",
 ]  # fmt: skip
+ROOM_COLUMNS = ["Location", "Floor"]
+OLD_NAMES = {"zone": "Locations"}  # columns in files exported by earlier versions
 PROTECTION = {"standard": "Standard", "afci": "AFCI", "gfci": "GFCI", "dual": "AFCI+GFCI"}
 FORMULA_START = ("=", "+", "-", "@")
 
@@ -24,13 +26,26 @@ class ImportProblem(ValueError):
     pass
 
 
+def room_text(rooms: list[Room]) -> str:
+    return "; ".join(f"{r.floor}: {r.name}" if r.floor else r.name for r in rooms)
+
+
+def _room_list(value: str) -> list[Room]:
+    found = []
+    for part in value.split(";"):
+        floor, _, name = part.rpartition(":")
+        if name.strip():
+            found.append(Room(name=name, floor=floor))
+    return found
+
+
 def circuit_rows(panel: Panel) -> list[list]:
     rows = []
     for b in panel.breakers:
         for i, c in enumerate(b.circuits):
             rows.append([
                 b.space, "AB"[i] if b.kind == "tandem" else "", b.kind, c.load, c.amps,
-                PROTECTION[c.protection], c.zone, f"{c.wire} AWG" if c.wire else "",
+                PROTECTION[c.protection], room_text(c.rooms), f"{c.wire} AWG" if c.wire else "",
                 c.material, c.feeder, "Yes" if c.spare else "", c.notes,
             ])  # fmt: skip
     return rows
@@ -61,6 +76,7 @@ def to_xlsx(panel: Panel) -> bytes:
     sheets = [
         ("Panel Directory", CIRCUIT_COLUMNS, circuit_rows(panel)),
         ("Feeder Lines", FEEDER_COLUMNS, feeder_rows(panel)),
+        ("Locations", ROOM_COLUMNS, [[r.name, r.floor] for r in panel.rooms]),
     ]
     book.remove(book.active)
     for title, columns, rows in sheets:
@@ -75,7 +91,7 @@ def to_xlsx(panel: Panel) -> bytes:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="1E2423")
         for i, name in enumerate(columns, 1):
-            wide = name in ("Load", "Notes", "Name", "From", "To")
+            wide = name in ("Load", "Notes", "Name", "From", "To", "Locations", "Location", "Floor")
             sheet.column_dimensions[get_column_letter(i)].width = 30 if wide else 13
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
@@ -98,6 +114,7 @@ def _text(value) -> str:
 def _records(rows, columns: list[str], where: str) -> list[dict]:
     rows = iter(rows)
     known = {c.lower(): c for c in columns}
+    known |= {old: new for old, new in OLD_NAMES.items() if new in columns}
     header = [_text(v) for v in next(rows, [])]
     unknown = [h for h in header if h and h.lower() not in known]
     if unknown:
@@ -187,7 +204,7 @@ def _breakers(records: list[dict]) -> list[Breaker]:
                 load=r.get("Load", ""),
                 amps=_number(r, "Amps"),
                 protection=_choice(r, "Protection", PROTECTIONS, "standard"),
-                zone=r.get("Zone", ""),
+                rooms=_room_list(r.get("Locations", "")),
                 wire=_wire(r),
                 material=_choice(r, "Material", MATERIALS, "copper"),
                 feeder=_number(r, "Feeder"),
@@ -222,6 +239,19 @@ def _feeders(records: list[dict]) -> list[Feeder]:
     return found
 
 
+def _rooms(records: list[dict]) -> list[Room]:
+    for r in records:
+        if not r.get("Location"):
+            raise ImportProblem(f"{r['where']} row {r['line']}: Location is empty.")
+    return [Room(name=r["Location"], floor=r.get("Floor", "")) for r in records]
+
+
+def _updated(panel: Panel, **parts) -> Panel:
+    # Validating again adds any new location to the panel's list.
+    changed = {name: [item.model_dump() for item in items] for name, items in parts.items()}
+    return Panel.model_validate({**panel.model_dump(), **changed})
+
+
 def read_file(filename: str, content: bytes, panel: Panel) -> Panel:
     """Returns `panel` with its contents replaced by the file's."""
     suffix = filename.lower().rsplit(".", 1)[-1]
@@ -237,7 +267,7 @@ def read_file(filename: str, content: bytes, panel: Panel) -> Panel:
             decoded = content.decode("cp1252", errors="replace")
         rows = csv.reader(io.StringIO(decoded, newline=""))
         breakers = _breakers(_records(rows, CIRCUIT_COLUMNS, "The CSV"))
-        return panel.model_copy(update={"breakers": breakers})
+        return _updated(panel, breakers=breakers)
     if suffix == "xlsx":
         try:
             book = load_workbook(io.BytesIO(content), data_only=True)
@@ -250,5 +280,8 @@ def read_file(filename: str, content: bytes, panel: Panel) -> Panel:
         if "Feeder Lines" in book.sheetnames:
             rows = book["Feeder Lines"].iter_rows(values_only=True)
             update["feeders"] = _feeders(_records(rows, FEEDER_COLUMNS, "Feeder Lines"))
-        return panel.model_copy(update=update)
+        if "Locations" in book.sheetnames:
+            rows = book["Locations"].iter_rows(values_only=True)
+            update["rooms"] = _rooms(_records(rows, ROOM_COLUMNS, "Locations"))
+        return _updated(panel, **update)
     raise ImportProblem("Choose a .json, .csv or .xlsx file.")

@@ -5,22 +5,25 @@ from conftest import breaker, panel
 from openpyxl import Workbook, load_workbook
 
 from app import transfer
+from app.models import Panel, Room
 from app.storage import dump
 
 
 def full_panel():
     p = panel(
-        breaker(1, load="Kitchen, north", protection="dual", zone="Kitchen", wire="12",
+        breaker(1, load="Kitchen, north", protection="dual",
+                rooms=[{"name": "Kitchen", "floor": "First floor"}, {"name": "Patio", "floor": "Outside"}], wire="12",
                 feeder=1, notes='Says "do not reset"\nsecond line'),
         breaker(2, "2-pole", load="Range", amps=50, wire="1/0", material="aluminum"),
         breaker(3, "tandem", {"load": "Den"}, {"load": "", "amps": None, "spare": True}),
-        breaker(5, load="=1+1", zone="+zone", notes="-dash"),
+        breaker(5, load="=1+1", rooms=[{"name": "+attic"}], notes="-dash"),
     )  # fmt: skip
     p.feeders[0].name = "Kitchen run"
     p.feeders[0].length_ft = 42.5
     p.feeders[0].origin = "Main"
     p.feeders[0].wire = "12"
-    return p
+    p.rooms.append(Room(name="Unused room", floor="Attic"))
+    return Panel.model_validate(p.model_dump())
 
 
 def export(p, kind):
@@ -55,6 +58,20 @@ def test_json_import_keeps_the_target_panels_identity():
     target = panel(id="other", revision=7)
     loaded = transfer.read_file("x.json", dump(full_panel()).encode(), target)
     assert (loaded.id, loaded.revision) == ("other", 7)
+
+
+def test_locations_in_a_spreadsheet():
+    target = panel(rooms=[{"name": "Kitchen", "floor": "First floor"}])
+    text = "Space,Locations\n1,kitchen; Outside: Patio ;Outside:Shed\n"
+    loaded = transfer.read_file("x.csv", text.encode(), target)
+    expected = ["First floor: Kitchen", "Outside: Patio", "Outside: Shed"]
+    assert transfer.room_text(loaded.breakers[0].circuits[0].rooms) == "; ".join(expected)
+    assert transfer.room_text(loaded.rooms) == "; ".join(expected)
+
+
+def test_old_exports_with_a_zone_column_still_import():
+    loaded = transfer.read_file("x.csv", b"Space,Zone\n1,Garage", panel())
+    assert loaded.breakers[0].circuits[0].rooms == [Room(name="Garage")]
 
 
 def test_minimal_hand_made_csv():

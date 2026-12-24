@@ -1,17 +1,18 @@
-import { PROTECTION, api, cells, circuitLabel, dateText, h, jacket, leg, loadText, wireText } from "./common.js";
+import { PROTECTION, api, cells, circuitLabel, dateText, h, jacket, byFloor, leg, loadText, roomsText, wireText } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
 const AMPS = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200];
 const WIRES = ["14", "12", "10", "8", "6", "4", "3", "2", "1", "1/0", "2/0", "3/0", "4/0"];
+const FLOORS = ["Basement", "First floor", "Second floor", "Attic", "Outside"];
 const BLANK = {
-  load: "", amps: null, protection: "standard", zone: "", wire: "",
+  load: "", amps: null, protection: "standard", rooms: [], wire: "",
   material: "copper", feeder: null, spare: false, notes: "",
 };
 
 let panel = null;
 let summary = null;
 let view = "directory";
-let editing = null; // { type: "breaker", space } or { type: "feeder", number }
+let editing = null; // { type: "breaker", space }, { type: "feeder", number } or { type: "room", key }
 let dirty = false;
 
 // ---------------------------------------------------------------- loading and saving
@@ -74,6 +75,10 @@ function toast(message) {
   toast.timer = setTimeout(() => { $("toast").textContent = ""; }, 4000);
 }
 
+/** Two rooms may share a name on different floors, so both parts identify one. */
+const roomKey = (room) => `${room.floor}:${room.name}`.toLowerCase();
+const fullName = (room) => (room.floor ? `${room.name}, ${room.floor}` : room.name);
+
 const okToLeave = () => !dirty || confirm("Discard the changes you haven't saved?");
 
 // ---------------------------------------------------------------- page
@@ -89,7 +94,7 @@ function render() {
   $("panel-switch").value = panel.id;
   $("print").href = `/print/${panel.id}`;
   renderKpis();
-  renderZones();
+  renderPlaces();
   renderView();
   if (!editing) renderChecks();
 }
@@ -123,18 +128,24 @@ function renderKpis() {
   );
 }
 
-function renderZones() {
-  const zones = [...new Set(panel.breakers.flatMap((b) => b.circuits.map((c) => c.zone)).filter(Boolean))].sort();
-  const chosen = $("zone").value;
-  $("zone").replaceChildren(h("option", { value: "" }, "All"), ...zones.map((z) => h("option", { value: z }, z)));
-  $("zone").value = zones.includes(chosen) ? chosen : "";
+/** Fills the Location filter: whole floors, then single locations. */
+function renderPlaces() {
+  const chosen = $("place").value;
+  const option = (value, name) => h("option", { value }, name);
+  $("place").replaceChildren(option("", "All"),
+    ...byFloor(panel.rooms).flatMap(([floor, rooms]) => {
+      const each = rooms.map((r) => option(`room:${roomKey(r)}`, r.name));
+      return floor ? h("optgroup", { label: floor }, option(`floor:${floor}`, `All of ${floor}`), each) : each;
+    }));
+  $("place").value = chosen;
+  if ($("place").selectedIndex < 0) $("place").value = "";
 }
 
 function renderView() {
   for (const tab of document.querySelectorAll("[data-view]"))
     tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
-  document.querySelector(".zone").hidden = view !== "directory";
-  $("view").replaceChildren(view === "directory" ? directory() : feederTable());
+  document.querySelector(".place").hidden = view !== "directory";
+  $("view").replaceChildren({ directory, feeders: feederTable, locations: locationList }[view]());
   applyFilter();
   markSelected();
 }
@@ -160,7 +171,7 @@ function circuitLine(breaker, circuit, i) {
     h("div", { class: "words" },
       h("span", { class: `load${circuit.load || circuit.spare ? "" : " missing"}` },
         breaker.kind === "tandem" && h("b", {}, "AB"[i]), loadText(circuit)),
-      h("span", { class: "meta" }, circuit.zone && h("span", {}, circuit.zone), tags)),
+      h("span", { class: "meta" }, circuit.rooms.length > 0 && h("span", {}, roomsText(circuit.rooms)), tags)),
     h("span", { class: `wire ${jacket(circuit.wire)}` }, h("span", {}, wireText(circuit))),
     h("span", { class: "handle" }, circuit.amps ?? "?"));
 }
@@ -172,13 +183,13 @@ function directory() {
     h("div", { class: "slots" }, cells(panel).map((cell) => {
       const numbers = cell.span === 2 ? [cell.space, cell.space + 2] : [cell.space];
       const text = (cell.breaker?.circuits ?? []).flatMap((c, i) =>
-        [circuitLabel(cell.breaker, i), c.load, c.zone, c.notes, wireText(c), c.spare ? "spare" : "",
+        [circuitLabel(cell.breaker, i), c.load, roomsText(c.rooms), c.notes, wireText(c), c.spare ? "spare" : "",
           PROTECTION[c.protection], c.amps ? `${c.amps}a` : ""]).join(" ").toLowerCase();
       return h("div", {
         class: `slot ${cell.side} ${cell.breaker ? cell.breaker.kind : "open"}`,
         style: { "grid-row": `${cell.row} / span ${cell.span}` },
         "data-space": cell.space, "data-text": text,
-        "data-zones": JSON.stringify(cell.breaker?.circuits.map((c) => c.zone) ?? []),
+        "data-rooms": JSON.stringify(cell.breaker?.circuits.flatMap((c) => c.rooms.map(roomKey)) ?? []),
       },
         h("button", { type: "button", class: "cover", "aria-label": describe(cell), onclick: () => editBreaker(cell.space) }),
         h("div", { class: "lines" }, cell.breaker
@@ -192,22 +203,26 @@ function directory() {
 
 function applyFilter() {
   const words = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const zone = view === "directory" ? $("zone").value : "";
+  const place = view === "directory" ? $("place").value : "";
+  const name = place.slice(place.indexOf(":") + 1);
+  const wanted = new Set(place.startsWith("floor:")
+    ? panel.rooms.filter((r) => r.floor === name).map(roomKey) : [name]);
   let hits = 0;
   for (const item of document.querySelectorAll("[data-text]")) {
     const match = words.every((w) => item.dataset.text.includes(w)) &&
-      (!zone || JSON.parse(item.dataset.zones).includes(zone));
+      (!place || JSON.parse(item.dataset.rooms).some((r) => wanted.has(r)));
     item.classList.toggle("dim", !match);
     hits += match;
   }
-  $("match").textContent = words.length || zone ? (hits ? `${hits} found` : "Nothing matches") : "";
+  $("match").textContent = words.length || place ? (hits ? `${hits} found` : "Nothing matches") : "";
 }
 
 function markSelected() {
-  for (const item of document.querySelectorAll("[data-space], [data-feeder]")) {
+  for (const item of document.querySelectorAll("[data-space], [data-feeder], [data-room]")) {
     item.classList.toggle("selected",
       editing?.type === "breaker" ? Number(item.dataset.space) === editing.space
-      : editing?.type === "feeder" && Number(item.dataset.feeder) === editing.number);
+      : editing?.type === "feeder" ? Number(item.dataset.feeder) === editing.number
+      : editing?.type === "room" && item.dataset.room === editing.key);
   }
 }
 
@@ -252,6 +267,81 @@ async function addFeeder() {
   } catch (error) { toast(error.errors.join(" ")); }
 }
 
+// ---------------------------------------------------------------- locations
+
+const circuitChip = (c) => h("button", {
+  type: "button", class: "tag link", onclick: () => showSpace(c.space),
+}, `${c.label} ${c.load || "Not described"}${c.amps ? `, ${c.amps} A` : ""}`);
+
+/** Every room and outdoor spot by floor, with the breakers that feed it. */
+function locationList() {
+  const table = (rooms) => h("table", { class: "locations" },
+    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Location"), h("th", { scope: "col" }, "Breakers"))),
+    h("tbody", {}, rooms.map((room) => h("tr", {
+      "data-room": roomKey(room),
+      "data-text": [room.name, room.floor, ...room.circuits.flatMap((c) => [c.label, c.load])].join(" ").toLowerCase(),
+    },
+      h("th", { scope: "row" }, h("button", {
+        type: "button", "aria-label": `Edit ${fullName(room)}`, onclick: () => editRoom(room),
+      }, room.name)),
+      h("td", { "data-label": "Breakers" }, room.circuits.length
+        ? room.circuits.map(circuitChip) : h("span", { class: "note" }, "None yet"))))));
+  return h("div", { class: "schedule" },
+    !panel.rooms.length && h("p", { class: "intro" },
+      "Add the rooms and outdoor spots on the property, then tick the breakers that feed each one. A breaker can feed several."),
+    byFloor(summary.locations).map(([floor, rooms]) =>
+      h("section", {}, h("h2", {}, floor || "Floor not set"), table(rooms))),
+    h("button", { type: "button", onclick: () => editRoom(null) }, "Add a location"),
+    summary.untagged.length > 0 && h("section", { class: "untagged" },
+      h("h2", {}, "Breakers without a location"), h("p", {}, summary.untagged.map(circuitChip))));
+}
+
+const floorList = () => h("datalist", { id: "floors" },
+  [...new Set([...FLOORS, ...panel.rooms.map((r) => r.floor).filter(Boolean)])].map((f) => h("option", { value: f })));
+
+const NAME_RULE = { pattern: "[^;:]*", title: "Any text without a colon or semicolon" };
+
+/** Edits one location, or adds one when `room` is null. */
+function editRoom(room) {
+  if (!okToLeave()) return;
+  const old = room && roomKey(room);
+  editing = { type: "room", key: old };
+  const circuits = panel.breakers.flatMap((b) => b.circuits.map((circuit, i) =>
+    ({ key: `${b.space}:${i}`, label: circuitLabel(b, i), circuit })));
+  const form = showForm(room ? fullName(room) : "Add a location", [
+    field("Name", h("input", { name: "name", value: room?.name ?? "", required: true, maxlength: 40, ...NAME_RULE, placeholder: "Kitchen" })),
+    field("Floor", h("input", { name: "floor", value: room?.floor ?? "", maxlength: 30, list: "floors", ...NAME_RULE, placeholder: "First floor" }),
+      "Pick one or type your own. Use Outside for the yard, driveway or a shed."),
+    floorList(),
+    circuits.length > 0 && h("fieldset", { class: "feeds" }, h("legend", {}, "Breakers that feed it"),
+      circuits.map(({ key, label, circuit }) => h("label", { class: "tick" },
+        h("input", { type: "checkbox", name: "feeds", value: key, checked: circuit.rooms.some((r) => roomKey(r) === old) }),
+        h("span", {}, h("b", {}, label), " ", loadText(circuit))))),
+  ], async (el) => {
+    const next = { name: el.querySelector('[name="name"]').value.trim(), floor: el.querySelector('[name="floor"]').value.trim() };
+    const key = roomKey(next);
+    const clash = key !== old && panel.rooms.some((r) => roomKey(r) === key);
+    if (clash && !old) throw new Error(`${fullName(next)} is already on the list.`);
+    if (clash && !confirm(`${fullName(next)} is already on the list. Combine the two?`)) return false;
+    const ticked = new Set([...el.querySelectorAll('[name="feeds"]:checked')].map((box) => box.value));
+    await save((p) => {
+      p.rooms = [...p.rooms.filter((r) => roomKey(r) !== old && roomKey(r) !== key), next];
+      for (const b of p.breakers) b.circuits.forEach((c, i) => {
+        c.rooms = c.rooms.filter((r) => roomKey(r) !== old);
+        if (ticked.has(`${b.space}:${i}`)) c.rooms.push(next);
+      });
+    });
+    toast(`${fullName(next)} saved`);
+  }, room && {
+    label: "Delete location", ask: `Delete ${fullName(room)}? The breakers stay, without this location.`,
+    action: () => save((p) => {
+      p.rooms = p.rooms.filter((r) => roomKey(r) !== old);
+      for (const b of p.breakers) for (const c of b.circuits) c.rooms = c.rooms.filter((r) => roomKey(r) !== old);
+    }),
+  });
+  form.querySelector('[name="name"]').focus();
+}
+
 function reveal(selector) {
   const item = document.querySelector(selector);
   item?.scrollIntoView({ block: "center" });
@@ -261,7 +351,7 @@ function reveal(selector) {
 
 function clearFilter() {
   $("search").value = "";
-  $("zone").value = "";
+  $("place").value = "";
 }
 
 function showFeeder(number) {
@@ -335,8 +425,7 @@ function showForm(title, body, onsave, remove) {
     submit.disabled = true;
     errors.replaceChildren();
     try {
-      await action();
-      closeEditor();
+      if ((await action()) !== false) closeEditor();
     } catch (error) {
       errors.replaceChildren(...(error.errors ?? [error.message]).map((m) => h("p", {}, m)));
       errors.scrollIntoView({ block: "nearest" });
@@ -361,8 +450,40 @@ function showForm(title, body, onsave, remove) {
   return form;
 }
 
+/** Tick boxes for the known locations by floor, plus boxes to add a new one. */
+function roomPicker(circuit) {
+  const known = [...panel.rooms];
+  const isKnown = (room) => known.some((r) => roomKey(r) === roomKey(room));
+  for (const room of circuit.rooms) if (!isKnown(room)) known.push(room);
+  const chosen = new Set(circuit.rooms.map(roomKey));
+  const list = h("div", { class: "floors" });
+  const draw = () => list.replaceChildren(...byFloor(known).map(([floor, rooms]) =>
+    h("div", { class: "chips" }, h("span", { class: "floor" }, floor || "Floor not set"),
+      rooms.map((r) => h("label", { class: "chip" },
+        h("input", {
+          type: "checkbox", name: "rooms", value: JSON.stringify(r), checked: chosen.has(roomKey(r)),
+          onchange: (event) => chosen[event.target.checked ? "add" : "delete"](roomKey(r)),
+        }), h("span", {}, r.name))))));
+  const onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } };
+  const name = h("input", { name: "new_room", maxlength: 40, ...NAME_RULE, onkeydown });
+  const floor = h("input", { name: "new_floor", maxlength: 30, list: "floors", ...NAME_RULE, onkeydown });
+  const add = () => {
+    if (!name.reportValidity() || !floor.reportValidity() || !name.value.trim()) return name.focus();
+    const room = { name: name.value.trim(), floor: floor.value.trim() };
+    if (!isKnown(room)) known.push(room);
+    chosen.add(roomKey(room));
+    dirty = true;
+    name.value = "";
+    draw();
+    name.focus();
+  };
+  draw();
+  return h("fieldset", { class: "picker" }, h("legend", {}, "Locations it feeds"), list,
+    h("div", { class: "adder" }, field("New location", name), field("Floor", floor),
+      h("button", { type: "button", onclick: add }, "Add")));
+}
+
 function circuitFields(circuit, half) {
-  const zones = [...$("zone").options].map((o) => o.value).filter(Boolean);
   return h("fieldset", { class: "circuit-fields" },
     half && h("legend", {}, `Circuit ${half}`),
     field("Load", h("input", { name: "load", value: circuit.load, maxlength: 80, placeholder: "Kitchen counter outlets" })),
@@ -370,15 +491,13 @@ function circuitFields(circuit, half) {
       field("Breaker size (amps)", h("input", { name: "amps", type: "number", min: 1, max: 400, list: "amps", inputmode: "numeric", value: circuit.amps ?? "" })),
       field("Protection", select("protection", circuit.protection, Object.entries(PROTECTION)))),
     wireFields(circuit),
-    h("div", { class: "pair" },
-      field("Zone or location", h("input", { name: "zone", value: circuit.zone, maxlength: 40, list: "zones" })),
-      field("Feeder line", select("feeder", circuit.feeder ?? "",
-        [["", "None"], ...panel.feeders.map((f) => [f.number, f.name ? `${f.number}: ${f.name}` : f.number])]))),
+    roomPicker(circuit),
+    field("Feeder line", select("feeder", circuit.feeder ?? "",
+        [["", "None"], ...panel.feeders.map((f) => [f.number, f.name ? `${f.number}: ${f.name}` : f.number])])),
     field("Notes", h("textarea", { name: "notes", rows: 2, maxlength: 500 }, circuit.notes)),
     h("label", { class: "tick" }, h("input", { type: "checkbox", name: "spare", ...(circuit.spare ? { checked: true } : {}) }),
       "Spare: breaker installed but not feeding anything"),
-    h("datalist", { id: "amps" }, AMPS.map((a) => h("option", { value: a }))),
-    h("datalist", { id: "zones" }, zones.map((z) => h("option", { value: z }))));
+    h("datalist", { id: "amps" }, AMPS.map((a) => h("option", { value: a }))), floorList());
 }
 
 function readFields(root) {
@@ -386,7 +505,10 @@ function readFields(root) {
   const number = (name) => (get(name).value === "" ? null : Number(get(name).value));
   return {
     load: get("load").value, amps: number("amps"), protection: get("protection").value,
-    zone: get("zone").value, wire: get("wire").value, material: get("material").value,
+    // A new location that was typed but not added yet counts too.
+    rooms: [...root.querySelectorAll('[name="rooms"]:checked')].map((b) => JSON.parse(b.value))
+      .concat(get("new_room").value.trim() ? { name: get("new_room").value, floor: get("new_floor").value } : []),
+    wire: get("wire").value, material: get("material").value,
     feeder: number("feeder"), spare: get("spare").checked, notes: get("notes").value,
   };
 }
@@ -572,10 +694,10 @@ function filesDialog() {
   const link = (kind, text) => h("li", {}, h("a", { href: `/api/panels/${panel.id}/export.${kind}`, download: true }, text));
   dialog("Import or export", [
     h("h3", {}, "Export"),
-    h("ul", {}, link("xlsx", "Excel workbook: directory and feeder lines"),
+    h("ul", {}, link("xlsx", "Excel workbook: directory, feeder lines and locations"),
       link("csv", "CSV: directory only"), link("json", "JSON: complete backup of this panel")),
     h("h3", {}, "Import"),
-    h("p", {}, `This replaces what is in "${panel.name}". JSON replaces everything, Excel replaces the directory and feeder lines, and CSV replaces only the directory.`),
+    h("p", {}, `This replaces what is in "${panel.name}". JSON replaces everything, Excel replaces the directory, feeder lines and locations, and CSV replaces only the directory.`),
     field("File", h("input", { type: "file", name: "file", accept: ".json,.csv,.xlsx", required: true }),
       "For a spreadsheet, export one first and fill in its columns."),
   ], async (data) => {
@@ -598,7 +720,7 @@ $("details").addEventListener("click", () => okToLeave() && (closeEditor(), deta
 $("new-panel").addEventListener("click", () => okToLeave() && (closeEditor(), newPanelDialog()));
 $("files").addEventListener("click", () => okToLeave() && (closeEditor(), filesDialog()));
 $("search").addEventListener("input", applyFilter);
-$("zone").addEventListener("change", applyFilter);
+$("place").addEventListener("change", applyFilter);
 for (const tab of document.querySelectorAll("[data-view]")) {
   tab.addEventListener("click", () => {
     if (!okToLeave()) return;

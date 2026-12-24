@@ -1,5 +1,6 @@
 """Shape of a panel file. Limits that span several breakers live in rules.py."""
 
+from copy import deepcopy
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -20,11 +21,44 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Spreadsheets write locations as "First floor: Kitchen; Outside: Patio".
+NO_SEPARATORS = r"^[^;:]*$"
+# Floors sort from the bottom up, then outdoors, then any others by name.
+FLOOR_ORDER = [
+    "basement", "crawlspace", "ground floor", "main floor", "first floor", "second floor",
+    "upstairs", "third floor", "attic", "outside",
+]  # fmt: skip
+
+
+class Room(Model):
+    """A location tag: a room or outdoor spot, and the floor it is on."""
+
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=40, pattern=NO_SEPARATORS
+        ),
+    ]
+    floor: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=30, pattern=NO_SEPARATORS)
+    ] = ""
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.name.casefold(), self.floor.casefold()
+
+    @property
+    def order(self) -> tuple:
+        floor = self.floor.casefold()
+        rank = FLOOR_ORDER.index(floor) if floor in FLOOR_ORDER else len(FLOOR_ORDER)
+        return not floor, rank, floor, self.name.casefold()
+
+
 class Circuit(Model):
     load: text(80) = ""
     amps: Annotated[int, Field(ge=1, le=400)] | None = None
     protection: Protection = "standard"
-    zone: text(40) = ""
+    rooms: Annotated[list[Room], Field(max_length=60)] = []
     wire: Wire = ""
     material: Material = "copper"
     feeder: int | None = None
@@ -65,7 +99,7 @@ class InsertSize(Model):
 
 
 class Panel(Model):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,59}$")]
     revision: Annotated[int, Field(ge=0)] = 0
     updated_at: str = ""
@@ -80,4 +114,46 @@ class Panel(Model):
     max_circuits: Annotated[int, Field(ge=2, le=168)] = 40
     breakers: list[Breaker] = []
     feeders: list[Feeder] = []
+    rooms: Annotated[list[Room], Field(max_length=300)] = []
     insert: InsertSize = InsertSize()
+
+    @model_validator(mode="before")
+    @classmethod
+    def upgrade(cls, data):
+        """Version 1 had one free-text zone per circuit; it becomes a location tag."""
+        if not isinstance(data, dict) or data.get("schema_version", 2) != 1:
+            return data
+        data = deepcopy(data)
+        data["schema_version"] = 2
+        for breaker in data.get("breakers", []):
+            for circuit in breaker.get("circuits", []):
+                names = circuit.pop("zone", "").replace(":", " ").split(";")
+                circuit["rooms"] = [{"name": n.strip()} for n in names if n.strip()]
+        return data
+
+    @model_validator(mode="after")
+    def tidy_rooms(self):
+        """Keeps one spelling per location and lists every location a circuit uses."""
+        known: dict[tuple[str, str], Room] = {}
+        floors: dict[str, str] = {}
+
+        def add(room: Room) -> Room:
+            floor = floors.setdefault(room.floor.casefold(), room.floor)
+            return known.setdefault(room.key, Room(name=room.name, floor=floor))
+
+        def match(room: Room) -> Room:
+            # A bare "Kitchen" means the listed kitchen when there is only one.
+            if not room.floor and room.key not in known:
+                same = [r for r in known.values() if r.key[0] == room.key[0]]
+                if len(same) == 1:
+                    return same[0]
+            return add(room)
+
+        for room in self.rooms:
+            add(room)
+        for breaker in self.breakers:
+            for circuit in breaker.circuits:
+                found = {r.key: r for r in map(match, circuit.rooms)}
+                circuit.rooms = sorted(found.values(), key=lambda r: r.order)
+        self.rooms = sorted(known.values(), key=lambda r: r.order)
+        return self

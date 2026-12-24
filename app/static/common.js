@@ -70,6 +70,17 @@ export const circuitLabel = (breaker, i) =>
 export const wireText = (item) =>
   item.wire ? `${item.wire} AWG${item.material === "aluminum" ? " Al" : ""}` : "";
 
+/** [["Upstairs", [room, ...]], ...] in the order given. Rooms without a floor are under "". */
+export function byFloor(rooms) {
+  const floors = new Map();
+  for (const room of rooms) floors.set(room.floor, [...(floors.get(room.floor) ?? []), room]);
+  return [...floors];
+}
+
+/** "First floor: Kitchen, Pantry; Outside: Patio" */
+export const roomsText = (rooms) =>
+  byFloor(rooms).map(([floor, list]) => (floor ? `${floor}: ` : "") + list.map((r) => r.name).join(", ")).join("; ");
+
 /** Jacket colour of NM-B cable, used to colour the wire next to each breaker. */
 export const jacket = (wire) =>
   ({ "": "none", 14: "white", 12: "yellow", 10: "orange" })[wire] ?? "black";
