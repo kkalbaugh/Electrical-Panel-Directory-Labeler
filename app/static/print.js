@@ -29,12 +29,12 @@ function grid(compact) {
             const details = compact
               ? [SHORT[c.protection]]
               : [wireText(c), SHORT[c.protection], c.feeder !== null && `Feeder ${c.feeder}`];
-            const wiring = details.filter(Boolean).join(", ");
-            const places = compact ? "" : roomsText(c.rooms);
+            const places = roomsText(c.rooms);
             return h("div", { class: `line${c.spare ? " spare" : ""}` },
               h("div", { class: "fit" },
                 h("span", { class: "load" }, partText(cell.breaker, i) && h("b", {}, `${partText(cell.breaker, i)} `), loadText(c)),
-                h("span", { class: "more" }, [wiring, places].filter(Boolean).join(". "))),
+                details.some(Boolean) && h("span", { class: "more" }, details.filter(Boolean).join(", ")),
+                places && h("span", { class: "places" }, places)),
               h("span", { class: "amps" }, amps(c)));
           })),
         numbers.map((n, i) => h("div", {
@@ -103,22 +103,38 @@ function insertPage({ width, height }) {
         grid(true))))];
 }
 
-/** Shrinks any entry that is too tall for its row, and reports ones that still don't fit. */
+/**
+ * Shrinks any entry that is too tall for its row. If the smallest text still doesn't fit, the
+ * locations are left off so the load stays whole. Reports both kinds of entry by name.
+ */
 function fitText() {
   const tight = [];
+  const unplaced = [];
   for (const box of document.querySelectorAll(".fit")) {
     const row = box.parentElement;
     const full = parseFloat(getComputedStyle(box).fontSize);
     let px = full;
     // Leave a little air above and below, except where even the smallest text needs it all.
     const over = () => box.scrollHeight > row.clientHeight - (px > SMALLEST ? 4 : 0) || box.scrollWidth > box.clientWidth + 0.5;
-    while (over() && px > SMALLEST) {
-      px = Math.max(px - 0.5, SMALLEST);
-      box.style.fontSize = `${px}px`;
+    const shrink = () => {
+      while (over() && px > SMALLEST) {
+        px = Math.max(px - 0.5, SMALLEST);
+        box.style.fontSize = `${px}px`;
+      }
+    };
+    shrink();
+    const name = box.querySelector(".load").textContent;
+    const places = box.querySelector(".places");
+    if (places && over()) {
+      places.remove();
+      unplaced.push(name);
+      px = full;
+      box.style.fontSize = "";
+      shrink();
     }
-    if (over()) tight.push(box.querySelector(".load").textContent);
+    if (over()) tight.push(name);
   }
-  return tight;
+  return { tight, unplaced };
 }
 
 // ---------------------------------------------------------------- page
@@ -136,11 +152,12 @@ async function draw() {
   document.getElementById("size").hidden = !insert;
   document.getElementById("pages").replaceChildren(...(insert ? insertPage(size()) : letterPages()));
   await document.fonts.ready;
-  const tight = fitText();
+  const { tight, unplaced } = fitText();
   const problem = [...controls.elements].find((e) => insert && e.name && !e.checkValidity());
-  hint.className = tight.length || problem ? "warn" : "";
+  hint.className = tight.length || unplaced.length || problem ? "warn" : "";
   hint.textContent = problem ? `${problem.name === "width" ? "Width can be 3.5 to 7.5" : "Height can be 5 to 10"} inches.`
     : tight.length ? `Too long to fit fully: ${tight.join("; ")}. Shorten the text or use a larger size.`
+    : unplaced.length ? `No room for the locations of: ${unplaced.join("; ")}.`
     : insert ? "Print at 100% (Actual size) and cut along the corner marks."
     : "Prints on letter paper, portrait.";
   document.body.dataset.ready = "true";

@@ -43,7 +43,8 @@ h1, p, dl, dd { margin: 0; }
 .load { display: block; font-weight: 600; }
 .load b { font-weight: 400; }
 .spare .load { font-weight: 400; font-style: italic; }
-.more { display: block; font-size: .8em; }
+.more { margin-right: .5em; font-size: .8em; }
+.places { font-size: max(4.5pt, .55em); }
 .amps { flex: none; width: 3.1em; font-weight: 600; text-align: right; }
 .right .amps { text-align: left; }
 .number { display: grid; place-content: center; background: #000; color: #fff; font-weight: 600; border-bottom: .5pt solid #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -75,7 +76,8 @@ tbody th { font-size: 12pt; text-align: center; }
 .insert h1 { font-size: 12pt; font-weight: 600; overflow-wrap: anywhere; }
 .compact { grid-template-columns: minmax(0, 1fr) .27in .27in minmax(0, 1fr); font-size: clamp(5.5pt, calc(135pt / var(--rows)), 9pt); }
 .compact .line { gap: .04in; padding: 0 .05in; }
-.compact .load, .compact .more { display: inline; }
+.compact .load { display: inline; }
+.compact .places { display: block; }
 .compact .more { margin-left: .35em; }
 .cut { position: absolute; width: .2in; height: .2in; }
 .cut::before, .cut::after { content: ""; position: absolute; background: #000; }
